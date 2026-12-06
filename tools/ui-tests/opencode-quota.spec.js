@@ -1,7 +1,6 @@
 const { test, expect } = require('@playwright/test');
 
-// OpenCode's quota comes through CodexBar (codexbar usage --provider opencode). The shared list in Settings › AI quotas
-// can now hold it, and a quotas widget that follows that list shows its card (#1295).
+// Quotas widgets use the shared list in Settings › AI quotas unless they have their own provider selection.
 test('Settings: ticking OpenCode adds it to the shared list', async ({ page }) => {
   await page.goto('/settings/');
   await page.waitForFunction(() => typeof cfg === 'object' && cfg && typeof bindCodexBar === 'function');
@@ -32,4 +31,33 @@ test('a quotas widget that follows the shared list shows the OpenCode card', asy
   });
   await expect(page.locator('.w-quotas .q-card').filter({ hasText: 'OpenCode' })).toHaveCount(1);
   await expect(page.locator('.w-quotas')).not.toContainText('No quota providers enabled');
+
+  await page.evaluate(async () => {
+    const { D, emit } = await import('/panel/main.js');
+    D.quotas.providers[0] = { ...D.quotas.providers[0], source: 'opencode-local', limits: [], openCodeUsage: {
+      startsAt: 1772323200000, totalTokens: 1400,
+      models: [{ provider: 'first', model: 'shared', tokens: 1000 }, { provider: 'second', model: 'shared', tokens: 400 }],
+    } };
+    emit('quotas');
+  });
+  const card = page.locator('.w-quotas .q-card').filter({ hasText: 'OpenCode' });
+  await expect(card.getByText('Month-to-date usage')).toBeVisible();
+  await expect(card.getByText('1.4k tokens', { exact: true })).toBeVisible();
+  await expect(card.getByText('first / shared')).toBeVisible();
+  await expect(card.getByText('second / shared')).toBeVisible();
+  await expect(card.locator('.q-ring')).toHaveCount(0);
+
+  await page.evaluate(async () => {
+    const { D, emit } = await import('/panel/main.js');
+    D.quotas.providers[0].openCodeUsage = { totalTokens: 0, models: [] };
+    emit('quotas');
+  });
+  await expect(card.getByText('No recorded usage this month')).toBeVisible();
+
+  await page.evaluate(async () => {
+    const { D, emit } = await import('/panel/main.js');
+    D.quotas.providers[0].openCodeUsage = null;
+    emit('quotas');
+  });
+  await expect(card.getByText('Local usage unavailable')).toBeVisible();
 });

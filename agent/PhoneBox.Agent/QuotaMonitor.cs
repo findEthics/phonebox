@@ -20,7 +20,8 @@ public sealed record CodexUsage(string? Model, string? Effort, long? TotalInput,
     long? ContextWindow, long UpdatedAt);
 
 public sealed record QuotaProvider(string Id, string Name, string Plan, IReadOnlyList<QuotaLimit> Limits,
-    string? Extra, long? UpdatedAt, string? Error, CodexUsage? Codex = null, string Source = "local");
+    string? Extra, long? UpdatedAt, string? Error, CodexUsage? Codex = null, string Source = "local",
+    OpenCodeMonthUsage? OpenCodeUsage = null);
 
 /// <summary>
 /// Collects quota usage of AI subscriptions:
@@ -249,6 +250,7 @@ public sealed partial class QuotaMonitor(ConfigStore config, ILogger<QuotaMonito
     private volatile QuotaProvider? _codexLive;
     private volatile string? _codexLiveError;
     private volatile QuotaProvider? _antigravity;
+    private volatile QuotaProvider? _openCode;
     private long _claudeNextAt;           // wall-clock ms of the next Claude request
     private int _claudeFailures;          // consecutive failed requests, for the back-off
     private long _nextCodexBar;
@@ -283,7 +285,7 @@ public sealed partial class QuotaMonitor(ConfigStore config, ILogger<QuotaMonito
     internal IReadOnlyList<QuotaProvider> Snapshot(long now)
     {
         var external = _external;
-        var core = new[] { "claude", "codex", "antigravity", "grok", "ollama" }
+        var core = new[] { "claude", "codex", "antigravity", "grok", "ollama", "opencode" }
             .Select(id => id switch
             {
                 "codex" => CodexSnapshot(now, external.FirstOrDefault(p => p.Id == id)),
@@ -291,11 +293,12 @@ public sealed partial class QuotaMonitor(ConfigStore config, ILogger<QuotaMonito
                 "grok" => GrokSelect(_grok, external.FirstOrDefault(p => p.Id == id), now),
                 // the same rule as Grok: a purchased-only reading (a balance, no limits) is a good reading
                 "ollama" => GrokSelect(_ollama, external.FirstOrDefault(p => p.Id == id), now),
+                "opencode" => OpenCodeSnapshot(now, external.FirstOrDefault(p => p.Id == id)),
                 _ => CodexBar.Select(_antigravity, external.FirstOrDefault(p => p.Id == id), now),
             })
             .OfType<QuotaProvider>();
         var extra = external
-            .Where(p => p.Id is not ("claude" or "codex" or "antigravity" or "grok" or "ollama"))
+            .Where(p => p.Id is not ("claude" or "codex" or "antigravity" or "grok" or "ollama" or "opencode"))
             .Select(p => CodexBar.Select(null, p, now))
             .OfType<QuotaProvider>();
         return core.Concat(_extraClaudeView).Concat(extra).Select(p => Rolled(p, now)).ToList();
@@ -347,7 +350,43 @@ public sealed partial class QuotaMonitor(ConfigStore config, ILogger<QuotaMonito
     /// </summary>
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
-        await Task.WhenAll(RunUsageLoopAsync(ct), RunOverviewLoopAsync(ct), RunCodexLiveLoopAsync(ct));
+        await Task.WhenAll(RunUsageLoopAsync(ct), RunOverviewLoopAsync(ct), RunCodexLiveLoopAsync(ct), RunOpenCodeUsageLoopAsync(ct));
+    }
+
+    private QuotaProvider? OpenCodeSnapshot(long now, QuotaProvider? external)
+    {
+        var local = _openCode;
+        var hosted = CodexBar.Select(null, external, now);
+        if (local is null) return hosted;
+        if (local.OpenCodeUsage is { } usage && usage.StartsAt == OpenCodeUsage.MonthStart(
+                DateTimeOffset.FromUnixTimeMilliseconds(now), TimeZoneInfo.Local)) return local;
+        // Preserve a working hosted quota card when this machine cannot read local usage.
+        if (hosted is { Error: null, Limits.Count: > 0 }) return hosted;
+        return local with { OpenCodeUsage = null, UpdatedAt = null };
+    }
+
+    private async Task RunOpenCodeUsageLoopAsync(CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            var wake = Wake.Pending;
+            if (config?.Get().ShowOpenCodeUsage() == true)
+            {
+                var now = DateTimeOffset.UtcNow;
+                OpenCodeMonthUsage? usage = null;
+                try
+                {
+                    if (ToolProcess.Find("sqlite3") is { } sqlite)
+                        usage = await OpenCodeUsage.ReadAsync(sqlite, OpenCodeUsage.DatabasePath(), now, ct);
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
+                catch (Exception ex) { log.LogDebug("OpenCode local usage unavailable: {ErrorType}", ex.GetType().Name); }
+                _openCode = new QuotaProvider("opencode", "OpenCode", "", [], null,
+                    usage is null ? null : now.ToUnixTimeMilliseconds(), null, Source: "opencode-local", OpenCodeUsage: usage);
+            }
+            else _openCode = null;
+            await Wake.Delay(TimeSpan.FromSeconds(30), ct, wake);
+        }
     }
 
     private async Task RunCodexLiveLoopAsync(CancellationToken ct)

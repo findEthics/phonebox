@@ -224,6 +224,9 @@ public sealed class AgentConfig
     /// </summary>
     public bool ShowOllamaQuota() => ShowProviderQuota("ollama");
 
+    public bool ShowOpenCodeUsage() => Widgets(enabledPagesOnly: true)
+        .Any(w => w.Type is "codexbar" or "quotas" && WidgetIncludesProvider(w, "opencode"));
+
     private bool ShowProviderQuota(string id) => Widgets(enabledPagesOnly: true)
         .Any(w => w.Type switch
         {

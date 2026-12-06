@@ -673,8 +673,27 @@ W.quotas = {
         const card = h('div', 'q-card' + (p.limits.length >= 4 ? ' q-card-compact' : ''));
         card.style.setProperty('--q', document.body.dataset.theme === 'white' ? st.light || 'var(--muted)' : st.color);
         card.style.flex = needsPaging && ps === 2 ? '1 1 0' : String(Math.max(1, p.limits.length) + 0.3);
-        card.appendChild(h('div', 'q-head', h('span', 'q-logo', st.logo), h('span', 'q-name', p.name), h('span', 'q-plan', p.id === 'ollama' ? quotaText(p.plan) : p.plan),
+        const localOpenCode = p.id === 'opencode' && p.source === 'opencode-local';
+        card.appendChild(h('div', 'q-head', h('span', 'q-logo', st.logo), h('span', 'q-name', p.name),
+          localOpenCode ? null : h('span', 'q-plan', p.id === 'ollama' ? quotaText(p.plan) : p.plan),
           p.updatedAt ? h('span', 'q-upd', fmtDur(Date.now() - p.updatedAt) + ' ago') : null));
+        if (localOpenCode) {
+          const usage = p.openCodeUsage;
+          card.append(h('div', 'q-detail q-usage-heading', h('span', null, tp('Month-to-date usage')),
+            usage ? h('strong', null, tpv('{n} tokens', { n: tokens(usage.totalTokens) })) : null));
+          if (!usage || !usage.models.length) {
+            card.append(h('div', 'q-usage-empty', usage ? tp('No recorded usage this month') : tp('Local usage unavailable')));
+          } else {
+            const models = h('div', 'q-usage-list');
+            for (const m of usage.models) {
+              const name = [m.provider, m.model || tp('Unknown model')].filter(Boolean).join(' / ');
+              models.append(h('div', 'q-detail', h('span', null, name), h('strong', null, tokens(m.tokens))));
+            }
+            card.append(models);
+          }
+          grid.appendChild(card);
+          continue;
+        }
         const compact = p.limits.length >= 4;
         const rings = h('div', 'q-rings' + (compact ? ' q-rings-grid' : ''));
         for (const l of p.limits) {

@@ -669,6 +669,12 @@ body.offline .w-media.phone-song .offline-msg { display: none; }
 .q-details { display: grid; gap: 2px; padding: 5px 0; border-top: 1px solid var(--line); font-size: 10.5px; min-width: 0; }
 .q-detail { display: flex; justify-content: space-between; gap: 6px; min-width: 0; color: var(--muted); }
 .q-detail strong { color: var(--text); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.q-usage-heading { margin: 6px 0; font-size: 12px; }
+.q-usage-list { min-height: 0; overflow-y: auto; border-top: 1px solid var(--line); padding-top: 4px; }
+.q-usage-list .q-detail { font-size: 11px; padding-block: 2px; }
+.q-usage-list .q-detail span { overflow-wrap: anywhere; }
+.q-usage-list .q-detail strong { flex-shrink: 0; }
+.q-usage-empty { color: var(--muted); font-size: 11px; }
 .q-breakdown { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .q-alert { color: #f87171; font-weight: 700; }
 .q-foot .q-err { color: #fca5a5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
